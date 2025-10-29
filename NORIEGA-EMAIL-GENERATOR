@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Email Pattern Generator</title>
+<style>
+  body { font-family: Inter, Arial, sans-serif; max-width:720px; margin:36px auto; padding:0 16px; }
+  h1{font-size:20px;margin-bottom:6px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  input[type="text"]{flex:1;padding:10px;border:1px solid #ccc;border-radius:6px;font-size:14px}
+  button{padding:10px 14px;border-radius:6px;border:0;cursor:pointer;background:#0b76ef;color:#fff}
+  button.secondary{background:#6c757d}
+  #result{margin-top:14px;padding:0;list-style:none}
+  #result li{background:#f7f7f7;padding:8px;border-radius:6px;margin-bottom:6px;font-family:monospace}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  small {color:#666}
+</style>
+</head>
+<body>
+  <h1>Email Pattern Generator</h1>
+  <p>Enter a full name and the company domain. The script will produce common email permutations.</p>
+
+  <div class="row">
+    <input id="name" type="text" placeholder="Full name — e.g. Hani Babiker" />
+    <input id="domain" type="text" placeholder="Company domain — e.g. honorhealth.com" />
+  </div>
+
+  <div class="controls">
+    <button id="generate">Generate Emails</button>
+    <button id="copyAll" class="secondary">Copy All</button>
+    <button id="download" class="secondary">Download CSV</button>
+  </div>
+
+  <small>Tip: you can paste domains with or without "@" or "https://". Middle names are supported.</small>
+
+  <ul id="result"></ul>
+
+<script>
+(function(){
+  const nameInput = document.getElementById('name');
+  const domainInput = document.getElementById('domain');
+  const generateBtn = document.getElementById('generate');
+  const copyBtn = document.getElementById('copyAll');
+  const downloadBtn = document.getElementById('download');
+  const resultList = document.getElementById('result');
+
+  // email templates using placeholders: {first} {last} {fi} {li} {f} {l}
+  const templates = [
+    '{first}@{domain}',
+    '{last}@{domain}',
+    '{first}.{last}@{domain}',
+    '{first}_{last}@{domain}',
+    '{first}-{last}@{domain}',
+    '{f}{last}@{domain}',
+    '{first}{l}@{domain}',
+    '{last}.{first}@{domain}',
+    '{fi}.{last}@{domain}',
+    '{first}.{li}@{domain}',
+    '{first}{last}@{domain}',
+    '{last}{first}@{domain}',
+    '{fi}{last}@{domain}',
+    '{first}{li}@{domain}',
+    '{f}.{last}@{domain}',
+    '{first}.{li}@{domain}',
+    '{f}{l}@{domain}',
+    '{last}{fi}@{domain}',
+    '{last}-{first}@{domain}'
+  ];
+
+  // sanitize domain: remove protocol, leading @, trailing slashes, whitespace
+  function cleanDomain(d){
+    if(!d) return '';
+    d = d.trim().toLowerCase();
+    d = d.replace(/^https?:\/\//, '');
+    d = d.replace(/^@+/, '');
+    d = d.replace(/\/+$/, '');
+    return d;
+  }
+
+  // sanitize name: remove multiple spaces, non-word chars (keep hyphens/accents)
+  function cleanName(n){
+    if(!n) return '';
+    // replace multiple whitespace with single space, trim
+    n = n.trim().replace(/\s+/g,' ');
+    // keep letters, spaces, hyphens, apostrophes
+    n = n.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ \-']/g,'');
+    return n;
+  }
+
+  function generatePermutations(fullName, domain){
+    const cleanedName = cleanName(fullName);
+    const cleanedDomain = cleanDomain(domain);
+    if(!cleanedName || !cleanedDomain) return [];
+
+    const parts = cleanedName.split(' ');
+    const first = parts[0].toLowerCase();
+    const last = parts.length > 1 ? parts[parts.length - 1].toLowerCase() : '';
+    const middle = parts.length > 2 ? parts.slice(1, -1).join(' ').toLowerCase() : '';
+
+    const f = first.charAt(0) || '';
+    const l = last.charAt(0) || '';
+    const fi = first.length >= 2 ? first.substring(0,2) : first;
+    const li = last.length >= 2 ? last.substring(0,2) : last;
+
+    const values = { first, last, middle, f, l, fi, li, domain: cleanedDomain };
+
+    const out = new Set();
+
+    templates.forEach(t => {
+      // skip templates that need a last name when none exists
+      if((t.includes('{last}') || t.includes('{l}') || t.includes('{li}')) && !last) return;
+      let email = t;
+      Object.keys(values).forEach(key => {
+        const re = new RegExp('\\{' + key + '\\}', 'g');
+        email = email.replace(re, values[key] || '');
+      });
+      // collapse accidental double dots or underscores or hyphens (defensive)
+      email = email.replace(/(^[.-]+)|([.-]{2,})/g, match => match[0]);
+      // final cleanup: remove possible leading/trailing dots/underscores/hyphens before @
+      email = email.replace(/([\._-])@/, '@').replace(/@/, '@');
+      // ensure no stray spaces and lower-case
+      email = email.replace(/\s+/g,'').toLowerCase();
+      out.add(email);
+    });
+
+    // also add permutations including middle initials if middle exists
+    if(middle){
+      const mInitial = middle.charAt(0);
+      const midTemplates = [
+        '{first}.{mInitial}.{last}@{domain}',
+        '{first}{mInitial}{last}@{domain}',
+        '{f}{mInitial}{last}@{domain}',
+        '{first}.{mInitial}{last}@{domain}'
+      ];
+      midTemplates.forEach(t => {
+        let email = t.replace(/\{mInitial\}/g,mInitial);
+        email = email.replace(/\{first\}/g, first).replace(/\{last\}/g,last).replace(/\{f\}/g,f).replace(/\{domain\}/g, cleanedDomain);
+        email = email.replace(/\s+/g,'').toLowerCase();
+        out.add(email);
+      });
+    }
+
+    return Array.from(out).sort();
+  }
+
+  function render(list){
+    resultList.innerHTML = '';
+    if(!list.length){
+      resultList.innerHTML = '<li><em>No results (enter name & domain)</em></li>';
+      return;
+    }
+    list.forEach(email => {
+      const li = document.createElement('li');
+      li.textContent = email;
+      resultList.appendChild(li);
+    });
+  }
+
+  generateBtn.addEventListener('click', () => {
+    const name = nameInput.value;
+    const domain = domainInput.value;
+    const list = generatePermutations(name, domain);
+    render(list);
+  });
+
+  copyBtn.addEventListener('click', async () => {
+    const lines = Array.from(resultList.querySelectorAll('li')).map(li => li.textContent).filter(Boolean);
+    if(!lines.length){ alert('No emails to copy. Generate first.'); return; }
+    try {
+      await navigator.clipboard.writeText(lines.join('\\n'));
+      alert('Copied ' + lines.length + ' email(s) to clipboard.');
+    } catch (err) {
+      // fallback for older browsers
+      const textarea = document.createElement('textarea');
+      textarea.value = lines.join('\\n');
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+      alert('Copied to clipboard (fallback).');
+    }
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    const lines = Array.from(resultList.querySelectorAll('li')).map(li => li.textContent).filter(Boolean);
+    if(!lines.length){ alert('No emails to download. Generate first.'); return; }
+    const csv = 'email\\n' + lines.join('\\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'email-permutations.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  // keyboard: Enter on domain triggers generate
+  domainInput.addEventListener('keydown', (e) => { if(e.key === 'Enter') generateBtn.click(); });
+  nameInput.addEventListener('keydown', (e) => { if(e.key === 'Enter') generateBtn.click(); });
+
+  // example starter
+  nameInput.value = 'Hani Babiker';
+  domainInput.value = 'honorhealth.com';
+  render([]);
+})();
+</script>
+</body>
+</html>
